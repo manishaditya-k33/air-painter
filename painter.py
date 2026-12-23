@@ -61,6 +61,14 @@ def combine(frame, canvas):
     return frame
 
 
+def save_painting(canvas):
+    """Save only the artwork, on a dark background, without the camera picture."""
+    background = np.full_like(canvas, 30)
+    name = f"painting_{time.strftime('%Y%m%d_%H%M%S')}.png"
+    cv2.imwrite(name, combine(background, canvas))
+    print("Saved", name)
+
+
 def middle_finger_up(hand):
     # y grows downwards, so "higher on screen" means a smaller y
     return hand[MIDDLE_TIP].y < hand[MIDDLE_JOINT].y
@@ -131,12 +139,14 @@ def main():
                 radius = 20 if colour == ERASER else 12
                 cv2.circle(frame, point, radius, shown, -1 if pen_down else 2)
 
-            cv2.imshow("Air painter - c to clear, q to quit", frame)
+            cv2.imshow("Air painter - s to save, c to clear, q to quit", frame)
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
                 break
             if key == ord("c"):
                 canvas[:] = 0
+            if key == ord("s"):
+                save_painting(canvas)
 
     camera.release()
     cv2.destroyAllWindows()
