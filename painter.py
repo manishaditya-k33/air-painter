@@ -12,13 +12,46 @@ MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
              "hand_landmarker/float16/latest/hand_landmarker.task")
 INDEX_TIP = 8    # MediaPipe numbers the 21 points of a hand from 0 to 20
 MIDDLE_TIP, MIDDLE_JOINT = 12, 10
-COLOUR = (0, 255, 255)   # yellow, written as (blue, green, red)
+ERASER = (0, 0, 0)       # black means "nothing painted here"
+BUTTON_HEIGHT = 70
+# (label, colour) - colours are written as (blue, green, red)
+BUTTONS = [
+    ("Yellow", (0, 255, 255)),
+    ("Red", (0, 0, 255)),
+    ("Green", (0, 255, 0)),
+    ("Blue", (255, 0, 0)),
+    ("Eraser", ERASER),
+]
 
 
-def paint(canvas, previous, point):
+def draw_buttons(frame, selected):
+    width = frame.shape[1] // len(BUTTONS)
+    for i, (label, colour) in enumerate(BUTTONS):
+        left, right = i * width, (i + 1) * width
+        fill = colour if colour != ERASER else (200, 200, 200)
+        cv2.rectangle(frame, (left, 0), (right, BUTTON_HEIGHT), fill, -1)
+        cv2.putText(frame, label, (left + 10, 42),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
+        if colour == selected:
+            cv2.rectangle(frame, (left + 3, 3), (right - 3, BUTTON_HEIGHT - 3),
+                          (255, 255, 255), 4)
+
+
+def button_at(point, frame_width):
+    """Return the colour of the button under the point, or None."""
+    x, y = point
+    if y > BUTTON_HEIGHT:
+        return None
+    width = frame_width // len(BUTTONS)
+    index = max(0, min(x // width, len(BUTTONS) - 1))
+    return BUTTONS[index][1]
+
+
+def paint(canvas, previous, point, colour):
     """Join the last fingertip position to the new one."""
     if previous is not None:
-        cv2.line(canvas, previous, point, COLOUR, 8)
+        thickness = 40 if colour == ERASER else 8
+        cv2.line(canvas, previous, point, colour, thickness)
 
 
 def combine(frame, canvas):
@@ -52,6 +85,7 @@ def main():
 
     canvas = None      # the painting
     previous = None    # where the finger was in the last frame
+    colour = BUTTONS[0][1]
 
     with vision.HandLandmarker.create_from_options(options) as tracker:
         while True:
@@ -76,16 +110,26 @@ def main():
                 point = (int(tip.x * width), int(tip.y * height))
                 pen_down = not middle_finger_up(hand)
 
+            # touching a button picks that colour instead of drawing
+            if point:
+                chosen = button_at(point, frame.shape[1])
+                if chosen is not None:
+                    colour = chosen
+                    pen_down = False
+
             if pen_down:
-                paint(canvas, previous, point)
+                paint(canvas, previous, point, colour)
                 previous = point
             else:
                 previous = None      # lift the pen
 
             frame = combine(frame, canvas)
+            draw_buttons(frame, colour)
             if point:
                 # filled dot while drawing, ring while the pen is lifted
-                cv2.circle(frame, point, 12, COLOUR, -1 if pen_down else 2)
+                shown = colour if colour != ERASER else (255, 255, 255)
+                radius = 20 if colour == ERASER else 12
+                cv2.circle(frame, point, radius, shown, -1 if pen_down else 2)
 
             cv2.imshow("Air painter - c to clear, q to quit", frame)
             key = cv2.waitKey(1) & 0xFF
